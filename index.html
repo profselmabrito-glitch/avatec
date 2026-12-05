@@ -13,8 +13,8 @@
 <link rel="manifest" href="site.webmanifest">
 <!-- Prévia do link no WhatsApp, Instagram, Facebook e Telegram -->
 <!-- ATENÇÃO: troque SEU-USUARIO pelo nome de usuário do GitHub nas 2 linhas abaixo -->
-<meta property="og:url" content="https://SEU-USUARIO.github.io/avatec/">
-<meta property="og:image" content="https://SEU-USUARIO.github.io/avatec/og-image.jpg">
+<meta property="og:url" content="https://profselmabrito-glitch.github.io/avatec/">
+<meta property="og:image" content="https://profselmabrito-glitch.github.io/avatec/og-image.jpg">
 <meta property="og:type" content="website">
 <meta property="og:locale" content="pt_BR">
 <meta property="og:site_name" content="EETEPA Soure">
@@ -256,32 +256,38 @@ const recFor = area => { const k = Object.keys(REC).find(k => (area||'').toUpper
 const selT = $('selT'), selS = $('selS');
 selT.innerHTML = '<option value="-1">Todas as turmas</option>' + D.map((t,i) => `<option value="${i}">${esc(turmaName(t))}</option>`).join('');
 function fillStudents(){
-  if (st.t < 0) { selS.innerHTML = '<option>Escolha uma turma</option>'; selS.disabled = true; return; }
-  const P = prep(D[st.t]);
-  selS.disabled = false;
-  selS.innerHTML = P.studs.map(s => `<option value="${s.i}">${esc(s.num ? s.num + ' · ' : '')}${esc(title(s.name))}</option>`).join('');
-  selS.value = st.s;
+  // só reconstrói a lista quando a turma muda (o Safari se perde se a lista é trocada a cada clique)
+  if (selS.dataset.t !== String(st.t)) {
+    selS.dataset.t = String(st.t);
+    if (st.t < 0) { selS.innerHTML = '<option>Escolha uma turma</option>'; selS.disabled = true; return; }
+    selS.disabled = false;
+    selS.innerHTML = prep(D[st.t]).studs.map(s => `<option value="${s.i}">${esc(s.num ? s.num + ' · ' : '')}${esc(title(s.name))}</option>`).join('');
+  }
+  if (st.t >= 0 && selS.value !== String(st.s)) selS.value = String(st.s);
 }
 function go(patch){
   Object.assign(st, patch);
   if (st.t < 0) st.v = 'escola';
   else if (st.v === 'escola') st.v = 'painel';
-  const h = st.t < 0 ? '' : D[st.t].id + '--' + st.v;
+  const h = stateHash();
   if (location.hash.slice(1) !== h) { try { history.replaceState(null, '', h ? '#' + h : location.pathname + location.search); } catch(e) { location.hash = h; } }
   render();
 }
+function stateHash(){ return st.t < 0 ? '' : D[st.t].id + '--' + st.v; }
 function fromHash(){
   const h = decodeURIComponent(location.hash.slice(1));
   const [id, v] = h.split('--');
   const t = D.findIndex(x => x.id === id);
-  if (t >= 0) { st.t = t; st.v = ['painel','planilha','aluno'].includes(v) ? v : 'painel'; st.s = 0; }
+  if (t >= 0) { if (t !== st.t) { st.t = t; st.s = 0; st.sort = null; } st.v = ['painel','planilha','aluno'].includes(v) ? v : 'painel'; }
 }
-selT.onchange = () => go({t:+selT.value, s:0, sort:null});
-selS.onchange = () => go({s:+selS.value, v:'aluno'});
+const onTurma = () => { const t = +selT.value; if (t !== st.t) go({t, s:0, sort:null}); };
+const onAluno = () => { const s = +selS.value; if (st.t >= 0 && (s !== st.s || st.v !== 'aluno')) go({s, v:'aluno'}); };
+selT.addEventListener('change', onTurma); selT.addEventListener('input', onTurma);
+selS.addEventListener('change', onAluno); selS.addEventListener('input', onAluno);
 $('meta').oninput = () => { st.meta = Math.max(0, Math.min(100, +$('meta').value || 0)); try{localStorage.setItem('avatec-meta', st.meta)}catch(e){} render(); };
 $('base').onchange = () => { st.base = $('base').value; try{localStorage.setItem('avatec-base', st.base)}catch(e){} render(); };
 document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => go({v:b.dataset.v}));
-window.addEventListener('hashchange', () => { fromHash(); render(); });
+window.addEventListener('hashchange', () => { if (decodeURIComponent(location.hash.slice(1)) === stateHash()) return; fromHash(); render(); });
 
 /* ---------- impressão / PDF ---------- */
 function doPrint(kind){
@@ -496,7 +502,8 @@ function sortTbl(){
   rows.forEach(r => body.appendChild(r));
 }
 function render(){
-  selT.value = st.t; fillStudents();
+  if (selT.value !== String(st.t)) selT.value = String(st.t);
+  fillStudents();
   document.querySelectorAll('.tabs button').forEach(b => {
     const v = b.dataset.v;
     b.hidden = st.t < 0 ? v !== 'escola' : false;
