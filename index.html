@@ -61,6 +61,9 @@ button,select,input{font:inherit;color:inherit}
 .ctl{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}
 .ctl label{display:grid;gap:4px;font-size:13px;color:#b9cde3}
 .ctl select,.ctl input{height:44px;border-radius:10px;border:1px solid #2f5580;background:#123a66;color:#fff;padding:0 10px;font-size:16px;width:100%}
+.chk{display:flex;align-items:center;gap:10px;min-height:44px;font-weight:600;cursor:pointer;width:fit-content}
+.chk input{width:22px;height:22px;accent-color:#4ea6ec;margin:0;flex:none}
+.ctl select:disabled{opacity:.5}
 .tabs{display:flex;gap:4px;overflow-x:auto;margin-top:4px}
 .tabs button{flex:none;border:0;background:transparent;color:#b9cde3;padding:12px 16px;min-height:44px;font-weight:600;border-radius:10px 10px 0 0;cursor:pointer}
 .tabs button[aria-selected=true]{background:var(--bg);color:var(--ink)}
@@ -79,8 +82,10 @@ button,select,input{font:inherit;color:inherit}
       <label>Meta da escola (%)<input id="meta" type="number" min="0" max="100" step="5" value="60" inputmode="numeric"></label>
       <label>Cálculo dos percentuais<select id="base"><option value="plan">Igual à planilha</option><option value="fix">Corrigido (alunos listados)</option></select></label>
     </div>
+    <label class="chk"><input type="checkbox" id="so"> Incluir apenas alunos que fizeram a prova</label>
     <nav class="tabs" role="tablist">
       <button data-v="escola" role="tab">Visão geral</button>
+      <button data-v="disciplina" role="tab">Por disciplina</button>
       <button data-v="painel" role="tab">Painel da turma</button>
       <button data-v="planilha" role="tab">Planilha</button>
       <button data-v="aluno" role="tab">Aluno</button>
@@ -117,6 +122,10 @@ main{padding-block:22px 48px}
 .trk.pair>div{position:relative;background:var(--track);border-radius:3px}
 .legend{display:flex;flex-wrap:wrap;gap:14px;font-size:13px;color:var(--mut);margin:0 0 12px}
 .legend i{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;margin-right:6px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 18px}
+.chip{min-height:40px;padding:0 14px;border-radius:99px;border:1px solid var(--line);background:var(--card);font-weight:600;font-size:14px;cursor:pointer}
+.chip[aria-pressed=true]{background:var(--blue);border-color:var(--blue);color:#fff}
+@media print{.chips{display:none}}
 .clk{cursor:pointer;border-radius:8px;padding:4px;margin:-4px}
 .clk:hover{background:var(--track)}
 .dist{display:flex;height:34px;border-radius:6px;overflow:hidden;gap:2px;margin:6px 0 10px}
@@ -198,9 +207,9 @@ const title = s => String(s||'').toLowerCase().replace(/(^|[\s(\/-])([a-zà-ú])
 const shortArea = a => ({'LÍNGUAGENS, CÓDIGOS E SUAS TECNOLOGIAS':'Linguagens','CIÊNCIAS HUMANAS E SUAS TECNOLOGIAS':'Ciências Humanas','MATEMÁTICA':'Matemática','CIÊNC. NATUREZA E SUAS TECNOL.':'Ciências da Natureza','FORMAÇÃO PROFISSIONAL':'Formação Profissional'}[a] || title(a));
 const turmaName = t => title(t.sheet.replace(/\s*-\s*/g,' '));
 
-const st = {t:-1, v:'escola', s:0, meta:60, base:'plan'};
-try { const m = localStorage.getItem('avatec-meta'); if (m) st.meta = +m; const b = localStorage.getItem('avatec-base'); if (b) st.base = b; } catch(e) {}
-$('meta').value = st.meta; $('base').value = st.base;
+const st = {t:-1, v:'escola', s:0, meta:60, base:'plan', so:true};
+try { const m = localStorage.getItem('avatec-meta'); if (m) st.meta = +m; const b = localStorage.getItem('avatec-base'); if (b) st.base = b; const o = localStorage.getItem('avatec-so'); if (o) st.so = o === '1'; } catch(e) {}
+$('meta').value = st.meta; $('base').value = st.base; $('so').checked = st.so;
 
 /* ---------- cálculos ---------- */
 function prep(t){
@@ -220,9 +229,12 @@ function prep(t){
   });
   const ranked = [...studs].filter(s=>!s.absent&&!s.dep).sort((a,b) => b.tot - a.tot);
   ranked.forEach((s,k) => s.rank = k+1);
+  comps.forEach(c => c.pres = c.q && ranked.length ? 100*c.hits/(ranked.length*c.q) : null);
   return t._ = {n, comps, areas, Q, studs, ranked, present: ranked.length};
 }
-const cp = c => st.base === 'plan' && c.plan != null ? c.plan : c.fix;
+const cp = c => st.so ? c.pres : st.base === 'plan' && c.plan != null ? c.plan : c.fix;
+const counts = s => !s.dep && !(st.so && s.absent);   // aluno entra nas médias e listas?
+const visible = P => P.studs.filter(s => !(st.so && s.absent));
 function groupPct(list){ // ponderado pelo nº de questões
   const q = sum(list.map(c => c.q)); if (!q) return null;
   return sum(list.map(c => (cp(c) || 0) * c.q)) / q;
@@ -240,7 +252,7 @@ function pair(name, a, b){
 }
 const kpi = (l, v, s='') => `<div class="kpi"><span>${l}</span><b>${v}</b>${s?`<small>${s}</small>`:''}</div>`;
 const legendMeta = () => `<div class="legend"><span><i style="background:var(--good)"></i>Na meta (≥ ${st.meta}%)</span><span><i style="background:var(--warn)"></i>Abaixo da meta</span><span><i style="background:var(--bad)"></i>Crítico (&lt; 40%)</span><span><i style="background:var(--ink);width:2px"></i>Meta</span></div>`;
-const baseNote = () => st.base === 'plan' ? 'Percentuais iguais aos da planilha.' : 'Percentuais recalculados com o número de alunos listados em cada turma.';
+const baseNote = () => st.so ? 'Só alunos que fizeram a prova: quem está com 0,0 (faltoso, transferido ou sem prova) não entra nos cálculos.' : st.base === 'plan' ? 'Percentuais iguais aos da planilha, contando como zero os alunos sem acertos.' : 'Percentuais recalculados com o número de alunos listados em cada turma, contando como zero os alunos sem acertos.';
 
 /* ---------- recomendações ---------- */
 const REC = {
@@ -257,36 +269,41 @@ const selT = $('selT'), selS = $('selS');
 selT.innerHTML = '<option value="-1">Todas as turmas</option>' + D.map((t,i) => `<option value="${i}">${esc(turmaName(t))}</option>`).join('');
 function fillStudents(){
   // só reconstrói a lista quando a turma muda (o Safari se perde se a lista é trocada a cada clique)
-  if (selS.dataset.t !== String(st.t)) {
-    selS.dataset.t = String(st.t);
+  const key = st.t + '|' + st.so;
+  if (st.t >= 0) { const vis = visible(prep(D[st.t])); if (vis.length && !vis.some(s => s.i === st.s)) st.s = vis[0].i; }
+  if (selS.dataset.t !== key) {
+    selS.dataset.t = key;
     if (st.t < 0) { selS.innerHTML = '<option>Escolha uma turma</option>'; selS.disabled = true; return; }
     selS.disabled = false;
-    selS.innerHTML = prep(D[st.t]).studs.map(s => `<option value="${s.i}">${esc(s.num ? s.num + ' · ' : '')}${esc(title(s.name))}</option>`).join('');
+    selS.innerHTML = visible(prep(D[st.t])).map(s => `<option value="${s.i}">${esc(s.num ? s.num + ' · ' : '')}${esc(title(s.name))}</option>`).join('');
   }
   if (st.t >= 0 && selS.value !== String(st.s)) selS.value = String(st.s);
 }
 function go(patch){
   Object.assign(st, patch);
-  if (st.t < 0) st.v = 'escola';
+  if (st.v === 'disciplina') {}
+  else if (st.t < 0) st.v = 'escola';
   else if (st.v === 'escola') st.v = 'painel';
   const h = stateHash();
   if (location.hash.slice(1) !== h) { try { history.replaceState(null, '', h ? '#' + h : location.pathname + location.search); } catch(e) { location.hash = h; } }
   render();
 }
-function stateHash(){ return st.t < 0 ? '' : D[st.t].id + '--' + st.v; }
+function stateHash(){ return st.v === 'disciplina' ? 'disciplina--' + slug(st.d) : st.t < 0 ? '' : D[st.t].id + '--' + st.v; }
 function fromHash(){
   const h = decodeURIComponent(location.hash.slice(1));
   const [id, v] = h.split('--');
+  if (id === 'disciplina') { const d = DISC.find(x => slug(x.key) === v); st.v = 'disciplina'; if (d) st.d = d.key; return; }
   const t = D.findIndex(x => x.id === id);
   if (t >= 0) { if (t !== st.t) { st.t = t; st.s = 0; st.sort = null; } st.v = ['painel','planilha','aluno'].includes(v) ? v : 'painel'; }
 }
-const onTurma = () => { const t = +selT.value; if (t !== st.t) go({t, s:0, sort:null}); };
+const onTurma = () => { const t = +selT.value; if (t !== st.t) go({t, s:0, sort:null, v: t < 0 ? 'escola' : (st.v === 'disciplina' || st.v === 'escola') ? 'painel' : st.v}); };
 const onAluno = () => { const s = +selS.value; if (st.t >= 0 && (s !== st.s || st.v !== 'aluno')) go({s, v:'aluno'}); };
 selT.addEventListener('change', onTurma); selT.addEventListener('input', onTurma);
 selS.addEventListener('change', onAluno); selS.addEventListener('input', onAluno);
 $('meta').oninput = () => { st.meta = Math.max(0, Math.min(100, +$('meta').value || 0)); try{localStorage.setItem('avatec-meta', st.meta)}catch(e){} render(); };
+$('so').onchange = () => { st.so = $('so').checked; try{localStorage.setItem('avatec-so', st.so ? '1' : '0')}catch(e){} render(); };
 $('base').onchange = () => { st.base = $('base').value; try{localStorage.setItem('avatec-base', st.base)}catch(e){} render(); };
-document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => go({v:b.dataset.v}));
+document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => b.dataset.v === 'escola' ? go({t:-1, v:'escola'}) : go({v:b.dataset.v}));
 window.addEventListener('hashchange', () => { if (decodeURIComponent(location.hash.slice(1)) === stateHash()) return; fromHash(); render(); });
 
 /* ---------- impressão / PDF ---------- */
@@ -316,7 +333,7 @@ function vEscola(){
   <p class="note">${baseNote()} Clique numa turma para abrir o painel.</p>
   <div class="kpis">
     ${kpi('Aproveitamento geral', pc(pAll), 'acertos ÷ questões, todas as turmas')}
-    ${kpi('Alunos', nAlunos, `${nPres} com acertos lançados`)}
+    ${st.so ? kpi('Alunos que fizeram a prova', nPres, `de ${nAlunos} listados`) : kpi('Alunos', nAlunos, `${nPres} com acertos lançados`)}
     ${kpi('Maior resultado', pc(best.p), esc(turmaName(best.t)))}
     ${kpi('Menor resultado', pc(worst.p), esc(turmaName(worst.t)))}
   </div>
@@ -346,7 +363,7 @@ function parecerTurma(t, P){
   const areasW = P.areas.map(a => ({a, p: groupPct(a.comps)})).filter(x => x.p != null).sort((a,b) => a.p - b.p);
   const prio = t.integrado ? areasW.filter(x => x.p < st.meta) : [];
   return `<div class="parecer">
-  <p>A turma <b>${esc(turmaName(t))}</b> obteve <b>${pc(p)}</b> de acertos na AVATEC 2026.2, ${p >= st.meta ? 'acima' : 'abaixo'} da meta de ${st.meta}%. ${P.present} de ${P.n} alunos têm acertos lançados.${absent.length ? ` ${absent.length} aluno(s) sem acertos entram no cálculo como zero, igual à planilha; é preciso confirmar se faltaram e se haverá segunda chamada.` : ''}</p>
+  <p>A turma <b>${esc(turmaName(t))}</b> obteve <b>${pc(p)}</b> de acertos na AVATEC 2026.2, ${p >= st.meta ? 'acima' : 'abaixo'} da meta de ${st.meta}%. ${P.present} de ${P.n} alunos fizeram a prova.${absent.length ? (st.so ? ` Os ${absent.length} aluno(s) com 0,0 (faltosos, transferidos ou sem prova) não entram neste cálculo; vale confirmar a situação de cada um e se haverá segunda chamada.` : ` ${absent.length} aluno(s) sem acertos entram no cálculo como zero, igual à planilha; é preciso confirmar se faltaram e se haverá segunda chamada.`) : ''}</p>
   ${strong.length ? `<p><b>Pontos fortes:</b> ${strong.map(c => `${esc(title(c.name))} (${pc(cp(c))})`).join(', ')}. Vale registrar as estratégias usadas nesses componentes para compartilhar com os demais docentes.</p>` : ''}
   ${weak.length ? `<p><b>Prioridades:</b> ${weak.slice(0,5).map(c => `${esc(title(c.name))} (${pc(cp(c))})`).join(', ')}${weak.length > 5 ? ` e mais ${weak.length-5} componente(s)` : ''}.</p>` : `<p>Nenhum componente com dados ficou abaixo da meta.</p>`}
   <h3>Plano de ação coletivo</h3><ul>
@@ -363,18 +380,18 @@ function vPainel(){
   const sorted = [...P.comps].filter(c => c.hits > 0 && cp(c) != null).sort((a,b) => cp(a) - cp(b));
   const worst = sorted[0];
   const below = P.comps.filter(c => cp(c) != null && cp(c) < st.meta).length;
-  const fx = [['Sem acertos','#8a97a8',s=>s.absent&&!s.dep],['Abaixo de 40%','var(--bad)',s=>!s.absent&&s.p<40],[`De 40% até a meta`,'var(--warn)',s=>!s.absent&&s.p>=40&&s.p<st.meta],[`${st.meta}% ou mais`,'var(--good)',s=>!s.absent&&s.p>=st.meta]].map(([l,c,f]) => ({l,c,n:P.studs.filter(s=>!s.dep).filter(f).length}));
+  const fx = [...(st.so ? [] : [['Sem acertos','#8a97a8',s=>s.absent&&!s.dep]]),['Abaixo de 40%','var(--bad)',s=>!s.absent&&s.p<40],[`De 40% até a meta`,'var(--warn)',s=>!s.absent&&s.p>=40&&s.p<st.meta],[`${st.meta}% ou mais`,'var(--good)',s=>!s.absent&&s.p>=st.meta]].map(([l,c,f]) => ({l,c,n:P.studs.filter(s=>!s.dep).filter(f).length}));
   const notaIdx = t.integrado ? t.notas.map((nt,k) => ({nt,k})) : [];
-  const mean = k => { const v = P.studs.map(s => s.notas[k]).filter(x => x != null); return v.length ? sum(v)/v.length : null; };
+  const mean = k => { const v = P.studs.filter(counts).map(s => s.notas[k]).filter(x => x != null); return v.length ? sum(v)/v.length : null; };
   return `
   <p class="kick">${esc(t.curso)} · ${esc(title(t.turno.replace(/TURNO:\s*/,'')))} · ${esc(title(t.modalidade.replace(/MODALIDADE DE ENSINO:\s*/,'')))}</p>
   <h2 class="lead">${pc(p)} de acertos${worst ? `; ${esc(title(worst.name))} é o ponto mais fraco (${pc(cp(worst))})` : ''}</h2>
   <p class="note">${baseNote()}</p>
-  ${(() => { const pf = P.Q ? 100*sum(P.comps.map(c=>c.hits))/(P.n*P.Q) : null; return st.base === 'plan' && pf != null && Math.abs(pf - p) >= 2 ? `<div class="warn" style="margin:10px 0">A planilha divide os acertos por ${t.nAssumed} alunos, mas a turma tem ${P.n}. Com os ${P.n} alunos listados, o aproveitamento seria <b>${pc(pf)}</b>. Para ver o painel assim, mude "Cálculo dos percentuais" para "Corrigido".</div>` : ''; })()}
+  ${(() => { const pf = P.Q ? 100*sum(P.comps.map(c=>c.hits))/(P.n*P.Q) : null; return !st.so && st.base === 'plan' && pf != null && Math.abs(pf - p) >= 2 ? `<div class="warn" style="margin:10px 0">A planilha divide os acertos por ${t.nAssumed} alunos, mas a turma tem ${P.n}. Com os ${P.n} alunos listados, o aproveitamento seria <b>${pc(pf)}</b>. Para ver o painel assim, mude "Cálculo dos percentuais" para "Corrigido".</div>` : ''; })()}
   <div class="bar-actions"><button class="btn pri" data-print="relatorio">Salvar relatório em PDF</button><button class="btn" data-go-v="planilha">Ver planilha</button></div>
   <div class="kpis">
     ${kpi('Aproveitamento da turma', pc(p), `meta ${st.meta}%`)}
-    ${kpi('Alunos', P.n, `${P.present} com acertos lançados`)}
+    ${st.so ? kpi('Fizeram a prova', P.present, `de ${P.n} alunos${P.n - P.present ? ` · ${P.n - P.present} com 0,0 fora do cálculo` : ''}`) : kpi('Alunos', P.n, `${P.present} com acertos lançados`)}
     ${kpi('Média de acertos', f1(P.present ? sum(P.ranked.map(s=>s.tot))/P.present : null), `de ${P.Q} questões, só quem fez`)}
     ${kpi('Componentes abaixo da meta', `${below} de ${P.comps.length}`)}
   </div>
@@ -390,10 +407,10 @@ ${t.integrado ? `<section class="card"><h2>Áreas do conhecimento</h2><p class="
       <div class="rows">${P.comps.map(c => bar(title(c.name), c.hits > 0 ? cp(c) : null, `<span class="note"> · ${c.q ?? '?'} q.</span>`)).join('')}</div></section>
   </div>
   <section class="card" style="margin-top:16px"><h2>Parecer pedagógico da turma</h2>${parecerTurma(t,P)}</section>
-  <section class="card"><h2>Alunos</h2><p class="sub">Toque no nome para ver o parecer individual</p>
+  <section class="card"><h2>Alunos</h2><p class="sub">Toque no nome para ver o parecer individual${st.so && P.n - P.present ? ` · ${P.n - P.present} aluno(s) com 0,0 ocultos (desmarque a opção no topo para ver)` : ''}</p>
     <input class="search" id="q" placeholder="Buscar aluno" aria-label="Buscar aluno">
     <div class="scroll" style="margin-top:10px"><table class="t" id="tbl"><thead><tr><th class="n" data-d="1">Nº</th><th data-d="1">Aluno</th><th class="n" data-d="-1">Acertos</th><th class="n" data-d="-1">%</th>${notaIdx.map(x => `<th class="n hide-s" data-d="-1">${esc(shortArea(x.nt.label))}</th>`).join('')}<th class="n" data-d="1">Posição</th></tr></thead><tbody>
-    ${P.studs.map(s => `<tr data-n="${esc(s.name.toLowerCase())}" data-k="${esc([s.num === '' ? '' : +s.num, s.name, s.dep ? '' : s.tot, s.dep ? '' : s.p, ...notaIdx.map(x => s.notas[x.k] ?? ''), s.rank || ''].join('|'))}"><td class="n">${esc(s.num)}</td><td><a data-st="${s.i}">${esc(title(s.name))}</a>${s.dep ? ' <span class="tag">dependência</span>' : s.absent ? ' <span class="tag">sem acertos</span>' : ''}</td><td class="n">${s.tot}/${P.Q}</td><td class="n">${s.dep ? '—' : `<span class="dot" style="background:${s.absent?'#8a97a8':clsColor(s.p)}"></span>${pc(s.p)}`}</td>${notaIdx.map(x => `<td class="n hide-s">${f1(s.notas[x.k])}</td>`).join('')}<td class="n">${s.rank ? s.rank + 'º' : '—'}</td></tr>`).join('')}
+    ${visible(P).map(s => `<tr data-n="${esc(s.name.toLowerCase())}" data-k="${esc([s.num === '' ? '' : +s.num, s.name, s.dep ? '' : s.tot, s.dep ? '' : s.p, ...notaIdx.map(x => s.notas[x.k] ?? ''), s.rank || ''].join('|'))}"><td class="n">${esc(s.num)}</td><td><a data-st="${s.i}">${esc(title(s.name))}</a>${s.dep ? ' <span class="tag">dependência</span>' : s.absent ? ' <span class="tag">sem acertos</span>' : ''}</td><td class="n">${s.tot}/${P.Q}</td><td class="n">${s.dep ? '—' : `<span class="dot" style="background:${s.absent?'#8a97a8':clsColor(s.p)}"></span>${pc(s.p)}`}</td>${notaIdx.map(x => `<td class="n hide-s">${f1(s.notas[x.k])}</td>`).join('')}<td class="n">${s.rank ? s.rank + 'º' : '—'}</td></tr>`).join('')}
     </tbody></table></div></section>
   ${checksHTML(t)}`;
 }
@@ -467,7 +484,7 @@ function vAluno(){
   </div>
   <div class="two">
     ${t.integrado ? `<section class="card"><h2>Notas por área</h2><p class="sub">De 0 a 5, como na planilha</p><table class="t"><thead><tr><th>Área</th><th class="n">Nota</th><th class="n">Média turma</th></tr></thead><tbody>
-      ${notaIdx.map(x => { const v = P.studs.map(z => z.notas[x.k]).filter(z => z != null); return `<tr><td>${esc(shortArea(x.nt.label))}</td><td class="n"><b>${f1(s.notas[x.k])}</b></td><td class="n">${f1(v.length ? sum(v)/v.length : null)}</td></tr>`; }).join('')}
+      ${notaIdx.map(x => { const v = P.studs.filter(counts).map(z => z.notas[x.k]).filter(z => z != null); return `<tr><td>${esc(shortArea(x.nt.label))}</td><td class="n"><b>${f1(s.notas[x.k])}</b></td><td class="n">${f1(v.length ? sum(v)/v.length : null)}</td></tr>`; }).join('')}
     </tbody></table></section>` : ''}
     <section class="card"><h2>Aluno x turma por componente</h2><div class="legend"><span><i style="background:var(--blue)"></i>Aluno</span><span><i style="background:var(--mut);opacity:.5"></i>Turma</span></div>
       <div class="rows">${rows.map(x => pair(title(x.c.name), x.a, x.t)).join('')}</div></section>
@@ -482,6 +499,85 @@ function vAluno(){
       ${s.p < 40 ? '<li><b>Acompanhamento próximo:</b> conversa individual com o aluno e contato com a família ou responsável, com um plano de estudos semanal.</li>' : ''}
       ${weak.length ? `<li><b>Combinado de estudo:</b> definir com o aluno uma meta para ${esc(title(weak[0].c.name))} e verificar em 2 a 4 semanas.</li>` : '<li><b>Aprofundamento:</b> propor desafios e monitoria para colegas nos componentes em que se destacou.</li>'}
     </ul></div></section>`;
+}
+
+
+/* ---------- por disciplina (base comum) ---------- */
+const slug = s => String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
+const DISC = [];
+D.forEach(t => { if (!t.integrado) return; t.comps.forEach(c => { if (c.area === 'FORMAÇÃO PROFISSIONAL') return; const key = c.name.trim().toUpperCase(); let d = DISC.find(x => x.key === key); if (!d) DISC.push(d = {key, area:c.area, n:0}); d.n++; }); });
+st.d = DISC.length ? DISC[0].key : '';
+function discRows(key){
+  return D.map((t,ti) => {
+    if (!t.integrado) return null;
+    const P = prep(t), c = P.comps.find(x => x.name.trim().toUpperCase() === key);
+    if (!c) return null;
+    const area = P.areas.find(a => a.name === c.area);
+    const studs = P.studs.filter(counts).map(s => ({s, h: s.hits[c.i] || 0, p: c.q ? 100*(s.hits[c.i] || 0)/c.q : null}));
+    return {t, ti, P, c, p: cp(c), ap: area ? groupPct(area.comps) : null, studs};
+  }).filter(Boolean);
+}
+function vDisciplina(){
+  const key = st.d, d = DISC.find(x => x.key === key);
+  const rows = discRows(key);
+  const nm = title(key);
+  const picker = `<div class="chips" role="group" aria-label="Disciplina">${DISC.map(x => `<button class="chip" data-disc="${esc(x.key)}" aria-pressed="${x.key === key}">${esc(title(x.key))}</button>`).join('')}</div>`;
+  if (!rows.length) return picker + '<p>Nenhuma turma com esta disciplina.</p>';
+  const W = sum(rows.map(r => r.studs.length * r.c.q));
+  const pAll = W ? sum(rows.map(r => (r.p || 0) * r.studs.length * r.c.q)) / W : null;
+  const sorted = [...rows].sort((a,b) => b.p - a.p), best = sorted[0], worst = sorted[sorted.length-1];
+  const all = rows.flatMap(r => r.studs.map(x => ({...x, r})));
+  const present = all.filter(x => !x.s.absent);
+  const nStud = all.length;
+  const below = rows.filter(r => r.p < st.meta);
+  const qs = [...new Set(rows.map(r => r.c.q))].sort((a,b) => a-b);
+  const fx = [...(st.so ? [] : [['Sem acertos','#8a97a8',x=>x.s.absent]]),['Abaixo de 40%','var(--bad)',x=>!x.s.absent&&x.p<40],['De 40% até a meta','var(--warn)',x=>!x.s.absent&&x.p>=40&&x.p<st.meta],[`${st.meta}% ou mais`,'var(--good)',x=>!x.s.absent&&x.p>=st.meta]].map(([l,c,f]) => ({l,c,n:all.filter(f).length}));
+  const att = rows.map(r => ({r, list: r.studs.filter(x => !x.s.absent && x.p < 40).sort((a,b) => a.p - b.p)})).filter(x => x.list.length);
+  const nAtt = sum(att.map(x => x.list.length));
+  const gaps = rows.filter(r => r.ap != null && r.p != null).map(r => r.p - r.ap);
+  const gapAvg = gaps.length ? sum(gaps)/gaps.length : null;
+  return `
+  <p class="kick">Por disciplina · base comum · ${rows.length} turmas do ensino médio integrado</p>
+  ${picker}
+  <h2 class="lead">${esc(nm)}: ${pc(pAll)} de acertos; ${below.length ? `${below.length} de ${rows.length} turmas abaixo da meta` : 'todas as turmas na meta'}</h2>
+  <p class="note">${baseNote()} ${qs.length > 1 ? `O número de questões varia entre turmas (${qs.join(' ou ')}), por isso a comparação é sempre pelo percentual.` : `${qs[0]} ${qs[0] === 1 ? 'questão' : 'questões'} em todas as turmas.`}</p>
+  <div class="bar-actions"><button class="btn pri" data-print="relatorio">Salvar em PDF</button></div>
+  <div class="kpis">
+    ${kpi('Aproveitamento geral', pc(pAll), `${esc(shortArea(d.area))} · meta ${st.meta}%`)}
+    ${kpi(st.so ? 'Alunos que fizeram a prova' : 'Alunos', st.so ? nStud : nStud, st.so ? `em ${rows.length} turmas` : `${present.length} com acertos lançados`)}
+    ${kpi('Melhor turma', pc(best.p), esc(turmaName(best.t)))}
+    ${kpi('Turma com menor resultado', pc(worst.p), esc(turmaName(worst.t)))}
+  </div>
+  <div class="two">
+    <section class="card"><h2>Resultado por turma</h2><p class="sub">Toque numa turma para abrir o painel dela</p>${legendMeta()}
+      <div class="rows">${sorted.map(r => `<div class="clk" data-go="${r.ti}">${bar(turmaName(r.t), r.p, `<span class="note"> · ${r.c.q} q.</span>`)}</div>`).join('')}</div></section>
+    <div style="display:grid;gap:16px;align-content:start">
+      <section class="card" style="margin:0"><h2>Distribuição dos alunos</h2><p class="sub">Acertos de cada aluno nesta disciplina, todas as turmas</p>
+        <div class="dist">${fx.filter(x=>x.n).map(x => `<div style="flex:${x.n};background:${x.c}" title="${esc(x.l)}: ${x.n}">${x.n}</div>`).join('')}</div>
+        <div class="legend">${fx.map(x => `<span><i style="background:${x.c}"></i>${esc(x.l)}: ${x.n}</span>`).join('')}</div></section>
+      <section class="card" style="margin:0"><h2>Disciplina x área</h2><p class="sub">Comparação com a média de ${esc(shortArea(d.area))} na mesma turma</p>
+        <div class="scroll"><table class="t"><thead><tr><th>Turma</th><th class="n">${esc(nm.length > 14 ? 'Disciplina' : nm)}</th><th class="n">Área</th><th class="n">Diferença</th></tr></thead><tbody>
+        ${rows.map(r => { const g = r.p != null && r.ap != null ? r.p - r.ap : null; return `<tr><td>${esc(turmaName(r.t))}</td><td class="n">${pc(r.p)}</td><td class="n">${pc(r.ap)}</td><td class="n" style="color:${g == null ? 'inherit' : g >= 0 ? 'var(--good)' : 'var(--bad)'}">${g == null ? '—' : (g >= 0 ? '+' : '−') + nf1.format(Math.abs(g)) + ' pts'}</td></tr>`; }).join('')}
+        </tbody></table></div></section>
+    </div>
+  </div>
+  <section class="card" style="margin-top:16px"><h2>Parecer para o professor</h2><div class="parecer">
+    <p>Em <b>${esc(nm)}</b>, as ${rows.length} turmas do ensino médio integrado tiveram <b>${pc(pAll)}</b> de acertos, ${pAll >= st.meta ? 'acima' : 'abaixo'} da meta de ${st.meta}%. O melhor resultado foi em <b>${esc(turmaName(best.t))}</b> (${pc(best.p)}) e o menor em <b>${esc(turmaName(worst.t))}</b> (${pc(worst.p)}), uma diferença de ${nf1.format(best.p - worst.p)} pontos.</p>
+    ${gapAvg != null ? `<p>Na média das turmas, a disciplina ficou <b>${nf1.format(Math.abs(gapAvg))} pontos ${gapAvg >= 0 ? 'acima' : 'abaixo'}</b> da área de ${esc(shortArea(d.area))}.${gapAvg < -5 ? ' Isso sugere que a dificuldade é específica da disciplina, não da área como um todo.' : ''}</p>` : ''}
+    <p>${nAtt ? `<b>${nAtt} aluno(s)</b> ficaram abaixo de 40% nesta disciplina e estão listados abaixo, por turma.` : 'Nenhum aluno ficou abaixo de 40% nesta disciplina.'}</p>
+    <h3>Sugestões</h3><ul>
+      ${below.length ? `<li><b>Retomada nas turmas abaixo da meta</b> (${below.map(r => esc(turmaName(r.t))).join(', ')}): corrigir a prova com a turma, identificar as questões com mais erros e retomar esses conteúdos.</li>` : ''}
+      <li><b>Estratégias da área:</b> ${recFor(d.area)}.</li>
+      ${best.p - worst.p >= 15 ? `<li><b>Troca entre turmas:</b> registrar o que funcionou em ${esc(turmaName(best.t))} e testar em ${esc(turmaName(worst.t))}.</li>` : ''}
+      ${nAtt ? '<li><b>Reforço individual:</b> atividades curtas e graduadas para os alunos listados, com nova verificação em 2 a 4 semanas.</li>' : ''}
+      <li><b>Acompanhamento:</b> comparar estes números com a próxima AVATEC.</li>
+    </ul></div></section>
+  <section class="card"><h2>Alunos abaixo de 40% em ${esc(nm)}</h2><p class="sub">${nAtt ? `${nAtt} aluno(s) em ${att.length} turma(s)` : 'Nenhum aluno nesta faixa'}</p>
+    ${att.map(x => `<h3 style="font-size:15px;margin:14px 0 6px">${esc(turmaName(x.r.t))} <span class="note">· ${x.list.length} aluno(s) · ${x.r.c.q} questões</span></h3>
+      <div class="scroll"><table class="t"><thead><tr><th class="n">Nº</th><th>Aluno</th><th class="n">Acertos</th><th class="n">%</th></tr></thead><tbody>
+      ${x.list.map(y => `<tr><td class="n">${esc(y.s.num)}</td><td><a data-gost="${x.r.ti}|${y.s.i}">${esc(title(y.s.name))}</a></td><td class="n">${y.h}/${x.r.c.q}</td><td class="n"><span class="dot" style="background:${clsColor(y.p)}"></span>${pc(y.p)}</td></tr>`).join('')}
+      </tbody></table></div>`).join('')}
+  </section>`;
 }
 
 /* ---------- render ---------- */
@@ -503,15 +599,16 @@ function sortTbl(){
 }
 function render(){
   if (selT.value !== String(st.t)) selT.value = String(st.t);
+  $('base').disabled = st.so; $('base').title = st.so ? 'Desmarque "Incluir apenas alunos que fizeram a prova" para usar esta opção' : '';
   fillStudents();
   document.querySelectorAll('.tabs button').forEach(b => {
     const v = b.dataset.v;
-    b.hidden = st.t < 0 ? v !== 'escola' : false;
+    b.hidden = st.t < 0 ? !['escola','disciplina'].includes(v) : false;
     b.setAttribute('aria-selected', v === st.v);
   });
   const view = $('view');
-  view.innerHTML = st.v === 'escola' ? vEscola() : st.v === 'painel' ? vPainel() : st.v === 'planilha' ? vPlanilha() : vAluno();
-  document.title = st.t < 0 ? 'AVATEC 2026.2' : `AVATEC 2026.2 · ${turmaName(D[st.t])}`;
+  view.innerHTML = st.v === 'disciplina' ? vDisciplina() : st.v === 'escola' ? vEscola() : st.v === 'painel' ? vPainel() : st.v === 'planilha' ? vPlanilha() : vAluno();
+  document.title = st.v === 'disciplina' ? `AVATEC 2026.2 · ${title(st.d)}` : st.t < 0 ? 'AVATEC 2026.2' : `AVATEC 2026.2 · ${turmaName(D[st.t])}`;
   const tbl = $('tbl');
   if (tbl) {
     const ths = [...tbl.tHead.rows[0].cells];
@@ -521,11 +618,13 @@ function render(){
   const q = $('q'); if (q) q.oninput = () => { const v = q.value.toLowerCase(); document.querySelectorAll('#tbl tbody tr').forEach(tr => tr.hidden = !tr.dataset.n.includes(v)); };
 }
 $('view').addEventListener('click', e => {
+  const dc = e.target.closest('[data-disc]'); if (dc) { go({d: dc.dataset.disc, v:'disciplina'}); return; }
+  const gs = e.target.closest('[data-gost]'); if (gs) { const [ti, si] = gs.dataset.gost.split('|').map(Number); go({t:ti, s:si, v:'aluno', sort:null}); scrollTo(0,0); return; }
   const g = e.target.closest('[data-go]'); if (g) { go({t:+g.dataset.go, v:'painel', s:0}); scrollTo(0,0); return; }
   const s = e.target.closest('[data-st]'); if (s) { go({s:+s.dataset.st, v:'aluno'}); scrollTo(0,0); return; }
   const v = e.target.closest('[data-go-v]'); if (v) { go({v:v.dataset.goV}); return; }
   const p = e.target.closest('[data-print]'); if (p) { doPrint(p.dataset.print); return; }
-  const k = e.target.closest('[data-step]'); if (k) { const n = prep(D[st.t]).n; go({s:(st.s + +k.dataset.step + n) % n}); }
+  const k = e.target.closest('[data-step]'); if (k) { const vis = visible(prep(D[st.t])); const j = vis.findIndex(s => s.i === st.s); const n = vis.length; if (n) go({s: vis[((j < 0 ? 0 : j) + +k.dataset.step + n) % n].i}); }
 });
 fromHash();
 render();
