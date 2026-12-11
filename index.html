@@ -77,6 +77,7 @@ button,select,input{font:inherit;color:inherit}
       <div><h1>AVATEC 2026.2</h1><p>Relatório de correção da Avaliação Técnica · EETEPA Soure</p></div>
     </div>
     <div class="ctl">
+      <label>Modalidade<select id="mod"><option value="all">Todas</option><option value="int">Integrado</option><option value="sub">Subsequente</option></select></label>
       <label>Turma<select id="selT"></select></label>
       <label>Aluno<select id="selS"></select></label>
       <label>Meta da escola (%)<input id="meta" type="number" min="0" max="100" step="5" value="60" inputmode="numeric"></label>
@@ -203,13 +204,15 @@ const nf1 = new Intl.NumberFormat('pt-BR',{minimumFractionDigits:1,maximumFracti
 const f1 = x => x == null || isNaN(x) ? '—' : nf1.format(x);
 const pc = x => x == null || isNaN(x) ? '—' : nf1.format(x) + '%';
 const sum = a => a.reduce((s, x) => s + (x || 0), 0);
-const title = s => String(s||'').toLowerCase().replace(/(^|[\s(\/-])([a-zà-ú])/g,(m,a,b)=>a+b.toUpperCase()).replace(/\b(De|Da|Do|Das|Dos|E|Em|A|Ao|Para|Com|Ii|I)\b/g,w=>({Ii:'II',I:'I'}[w]||w.toLowerCase())).replace(/^./,c=>c.toUpperCase());
+const title = s => String(s||'').toLowerCase().replace(/(^|[\s(\/-])([a-zà-ú])/g,(m,a,b)=>a+b.toUpperCase()).replace(/(?<![\wÀ-ú])(De|Da|Do|Das|Dos|E|Em|A|À|Às|Ao|Aos|Para|Com|Ii|I)(?![\wÀ-ú])/g,w=>({Ii:'II',I:'I'}[w]||w.toLowerCase())).replace(/^./,c=>c.toUpperCase());
 const shortArea = a => ({'LÍNGUAGENS, CÓDIGOS E SUAS TECNOLOGIAS':'Linguagens','CIÊNCIAS HUMANAS E SUAS TECNOLOGIAS':'Ciências Humanas','MATEMÁTICA':'Matemática','CIÊNC. NATUREZA E SUAS TECNOL.':'Ciências da Natureza','FORMAÇÃO PROFISSIONAL':'Formação Profissional'}[a] || title(a));
 const turmaName = t => title(t.sheet.replace(/\s*-\s*/g,' '));
 
-const st = {t:-1, v:'escola', s:0, meta:60, base:'plan', so:true};
-try { const m = localStorage.getItem('avatec-meta'); if (m) st.meta = +m; const b = localStorage.getItem('avatec-base'); if (b) st.base = b; const o = localStorage.getItem('avatec-so'); if (o) st.so = o === '1'; } catch(e) {}
-$('meta').value = st.meta; $('base').value = st.base; $('so').checked = st.so;
+const st = {t:-1, v:'escola', s:0, meta:60, base:'plan', so:true, mod:'all'};
+try { const m = localStorage.getItem('avatec-meta'); if (m) st.meta = +m; const b = localStorage.getItem('avatec-base'); if (b) st.base = b; const o = localStorage.getItem('avatec-so'); if (o) st.so = o === '1'; const md = localStorage.getItem('avatec-mod'); if (['all','int','sub'].includes(md)) st.mod = md; } catch(e) {}
+$('meta').value = st.meta; $('base').value = st.base; $('so').checked = st.so; $('mod').value = st.mod;
+const inMod = t => st.mod === 'all' || (st.mod === 'int') === !!t.integrado;
+const modName = () => ({all:'', int:'Integrado ao ensino médio', sub:'Subsequente'})[st.mod];
 
 /* ---------- cálculos ---------- */
 function prep(t){
@@ -266,7 +269,11 @@ const recFor = area => { const k = Object.keys(REC).find(k => (area||'').toUpper
 
 /* ---------- controles ---------- */
 const selT = $('selT'), selS = $('selS');
-selT.innerHTML = '<option value="-1">Todas as turmas</option>' + D.map((t,i) => `<option value="${i}">${esc(turmaName(t))}</option>`).join('');
+function fillTurmas(){
+  if (selT.dataset.m === st.mod) return;
+  selT.dataset.m = st.mod;
+  selT.innerHTML = `<option value="-1">${st.mod === 'all' ? 'Todas as turmas' : st.mod === 'int' ? 'Todas as integradas' : 'Todas as subsequentes'}</option>` + D.map((t,i) => inMod(t) ? `<option value="${i}">${esc(turmaName(t))}</option>` : '').join('');
+}
 function fillStudents(){
   // só reconstrói a lista quando a turma muda (o Safari se perde se a lista é trocada a cada clique)
   const key = st.t + '|' + st.so;
@@ -301,6 +308,12 @@ const onAluno = () => { const s = +selS.value; if (st.t >= 0 && (s !== st.s || s
 selT.addEventListener('change', onTurma); selT.addEventListener('input', onTurma);
 selS.addEventListener('change', onAluno); selS.addEventListener('input', onAluno);
 $('meta').oninput = () => { st.meta = Math.max(0, Math.min(100, +$('meta').value || 0)); try{localStorage.setItem('avatec-meta', st.meta)}catch(e){} render(); };
+$('mod').onchange = () => {
+  st.mod = $('mod').value; try{localStorage.setItem('avatec-mod', st.mod)}catch(e){}
+  if (st.t >= 0 && !inMod(D[st.t])) go({t:-1, v:'escola', s:0, sort:null});
+  else if (st.v === 'disciplina' && st.mod === 'sub') go({v:'escola'});
+  else render();
+};
 $('so').onchange = () => { st.so = $('so').checked; try{localStorage.setItem('avatec-so', st.so ? '1' : '0')}catch(e){} render(); };
 $('base').onchange = () => { st.base = $('base').value; try{localStorage.setItem('avatec-base', st.base)}catch(e){} render(); };
 document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => b.dataset.v === 'escola' ? go({t:-1, v:'escola'}) : go({v:b.dataset.v}));
@@ -310,14 +323,21 @@ window.addEventListener('hashchange', () => { if (decodeURIComponent(location.ha
 function doPrint(kind){
   $('pagestyle').innerHTML = `<style>@page{size:A4 ${kind === 'relatorio' ? 'portrait' : 'landscape'}}</style>`;
   document.body.classList.toggle('pall', kind === 'todas');
-  if (kind === 'todas') $('print').innerHTML = D.map(t => sheetHTML(t)).join('');
+  if (kind === 'todas') $('print').innerHTML = D.filter(inMod).map(t => sheetHTML(t)).join('');
   try { window.print(); } catch(e) {}
 }
 window.addEventListener('afterprint', () => { document.body.classList.remove('pall'); $('print').innerHTML = ''; });
 
 /* ---------- visão geral ---------- */
+function subCard(rows){
+  return `<section class="card"><h2>Destaques por curso</h2><p class="sub">Componente mais forte e mais fraco de cada turma subsequente</p>
+    <div class="scroll"><table class="t"><thead><tr><th>Turma</th><th>Mais forte</th><th>Mais fraco</th></tr></thead><tbody>
+    ${rows.map(r => { const cs = r.P.comps.filter(c => c.hits > 0 && cp(c) != null).sort((a,b) => cp(b) - cp(a)); const hi = cs[0], lo = cs[cs.length-1];
+      return `<tr><td><a data-go="${r.i}">${esc(turmaName(r.t))}</a></td><td>${hi ? `${esc(title(hi.name))} <span class="note">${pc(cp(hi))}</span>` : '—'}</td><td>${lo ? `<span class="dot" style="background:${clsColor(cp(lo))}"></span>${esc(title(lo.name))} <span class="note">${pc(cp(lo))}</span>` : '—'}</td></tr>`; }).join('')}
+    </tbody></table></div></section>`;
+}
 function vEscola(){
-  const rows = D.map((t,i) => { const P = prep(t); return {t, i, P, p: groupPct(P.comps)}; });
+  const rows = D.map((t,i) => { const P = prep(t); return {t, i, P, p: groupPct(P.comps)}; }).filter(r => inMod(r.t));
   const all = rows.flatMap(r => r.P.comps);
   const pAll = groupPct(all);
   const nAlunos = sum(rows.map(r => r.P.n)), nPres = sum(rows.map(r => r.P.present));
@@ -325,11 +345,12 @@ function vEscola(){
   const below = rows.filter(r => r.p < st.meta).length;
   const integ = rows.filter(r => r.t.integrado);
   const areaNames = ['LÍNGUAGENS, CÓDIGOS E SUAS TECNOLOGIAS','CIÊNCIAS HUMANAS E SUAS TECNOLOGIAS','MATEMÁTICA','CIÊNC. NATUREZA E SUAS TECNOL.','FORMAÇÃO PROFISSIONAL'];
+  const qAreas = st.mod === 'sub' ? ['FORMAÇÃO PROFISSIONAL'] : areaNames;
   const areaAll = areaNames.map(a => ({a, p: groupPct(integ.flatMap(r => r.P.areas.filter(x => x.name === a).flatMap(x => x.comps)))}));
   const wArea = [...areaAll].sort((a,b) => a.p - b.p)[0];
   return `
-  <p class="kick">Visão geral da escola · ${D.length} turmas</p>
-  <h2 class="lead">${pc(pAll)} de acertos na AVATEC; ${below} de ${D.length} turmas abaixo da meta de ${st.meta}%</h2>
+  <p class="kick">Visão geral da escola${st.mod !== 'all' ? ' · ' + modName() : ''} · ${rows.length} turmas</p>
+  <h2 class="lead">${pc(pAll)} de acertos na AVATEC; ${below ? `${below} de ${rows.length} turmas abaixo da meta de ${st.meta}%` : `todas as ${rows.length} turmas na meta de ${st.meta}%`}</h2>
   <p class="note">${baseNote()} Clique numa turma para abrir o painel.</p>
   <div class="kpis">
     ${kpi('Aproveitamento geral', pc(pAll), 'acertos ÷ questões, todas as turmas')}
@@ -340,14 +361,14 @@ function vEscola(){
   <div class="two">
     <section class="card"><h2>Aproveitamento por turma</h2><p class="sub">Ordenado do maior para o menor</p>${legendMeta()}
       <div class="rows">${[...rows].sort((a,b) => b.p - a.p).map(r => `<div class="clk" data-go="${r.i}">${bar(turmaName(r.t), r.p)}</div>`).join('')}</div></section>
-    <section class="card"><h2>Áreas do conhecimento</h2><p class="sub">Turmas do ensino médio integrado (${integ.length})</p>
+    ${st.mod === 'sub' ? subCard(rows) : `<section class="card"><h2>Áreas do conhecimento</h2><p class="sub">Turmas do ensino médio integrado (${integ.length})</p>
       <div class="rows">${areaAll.map(a => bar(shortArea(a.a), a.p)).join('')}</div>
-      <div class="parecer" style="margin-top:16px"><p>${wArea ? `<b>${esc(shortArea(wArea.a))}</b> tem o menor resultado entre as áreas (${pc(wArea.p)}) e é a prioridade para o planejamento coletivo do próximo bimestre.` : ''} Os cursos subsequentes avaliam apenas a formação profissional e aparecem só na lista de turmas.</p></div>
-    </section>
+      <div class="parecer" style="margin-top:16px"><p>${wArea ? `<b>${esc(shortArea(wArea.a))}</b> tem o menor resultado entre as áreas (${pc(wArea.p)}) e é a prioridade para o planejamento coletivo do próximo bimestre.` : ''}${st.mod === 'all' ? ' Os cursos subsequentes avaliam apenas a formação profissional e aparecem só na lista de turmas.' : ''}</p></div>
+    </section>`}
   </div>
-  <section class="card" style="margin-top:16px"><h2>Quadro das turmas</h2><p class="sub">Áreas: só turmas integradas</p>
-    <div class="scroll"><table class="t"><thead><tr><th>Turma</th><th class="n">Alunos</th><th class="n">Sem acertos</th>${areaNames.map(a => `<th class="n hide-s">${esc(shortArea(a))}</th>`).join('')}<th class="n">Geral</th></tr></thead><tbody>
-    ${rows.map(r => `<tr><td><a data-go="${r.i}">${esc(turmaName(r.t))}</a></td><td class="n">${r.P.n}</td><td class="n">${r.P.n - r.P.present}</td>${areaNames.map(a => { const x = r.P.areas.find(z => z.name === a); const p = x ? groupPct(x.comps) : (!r.t.integrado && a==='FORMAÇÃO PROFISSIONAL' ? groupPct(r.P.comps) : null); return `<td class="n hide-s">${p==null?'—':`<span class="dot" style="background:${clsColor(p)}"></span>${pc(p)}`}</td>`; }).join('')}<td class="n"><b>${pc(r.p)}</b></td></tr>`).join('')}
+  <section class="card" style="margin-top:16px"><h2>Quadro das turmas</h2><p class="sub">${st.mod === 'sub' ? 'Cursos subsequentes: só formação profissional' : 'Áreas: só turmas integradas'}</p>
+    <div class="scroll"><table class="t"><thead><tr><th>Turma</th><th class="n">Alunos</th><th class="n">Sem acertos</th>${qAreas.map(a => `<th class="n hide-s">${esc(shortArea(a))}</th>`).join('')}<th class="n">Geral</th></tr></thead><tbody>
+    ${rows.map(r => `<tr><td><a data-go="${r.i}">${esc(turmaName(r.t))}</a></td><td class="n">${r.P.n}</td><td class="n">${r.P.n - r.P.present}</td>${qAreas.map(a => { const x = r.P.areas.find(z => z.name === a); const p = x ? groupPct(x.comps) : (!r.t.integrado && a==='FORMAÇÃO PROFISSIONAL' ? groupPct(r.P.comps) : null); return `<td class="n hide-s">${p==null?'—':`<span class="dot" style="background:${clsColor(p)}"></span>${pc(p)}`}</td>`; }).join('')}<td class="n"><b>${pc(r.p)}</b></td></tr>`).join('')}
     </tbody></table></div></section>
   <div class="bar-actions"><button class="btn pri" data-print="relatorio">Salvar esta visão em PDF</button><button class="btn" data-print="todas">Salvar todas as planilhas em PDF</button></div>
   <p class="note">Se o botão não abrir a impressão aqui dentro do Claude, abra o arquivo .html salvo no navegador do celular ou do computador.</p>`;
@@ -598,12 +619,13 @@ function sortTbl(){
   rows.forEach(r => body.appendChild(r));
 }
 function render(){
+  fillTurmas();
   if (selT.value !== String(st.t)) selT.value = String(st.t);
   $('base').disabled = st.so; $('base').title = st.so ? 'Desmarque "Incluir apenas alunos que fizeram a prova" para usar esta opção' : '';
   fillStudents();
   document.querySelectorAll('.tabs button').forEach(b => {
     const v = b.dataset.v;
-    b.hidden = st.t < 0 ? !['escola','disciplina'].includes(v) : false;
+    b.hidden = (v === 'disciplina' && st.mod === 'sub') || (st.t < 0 ? !['escola','disciplina'].includes(v) : false);
     b.setAttribute('aria-selected', v === st.v);
   });
   const view = $('view');
@@ -627,6 +649,7 @@ $('view').addEventListener('click', e => {
   const k = e.target.closest('[data-step]'); if (k) { const vis = visible(prep(D[st.t])); const j = vis.findIndex(s => s.i === st.s); const n = vis.length; if (n) go({s: vis[((j < 0 ? 0 : j) + +k.dataset.step + n) % n].i}); }
 });
 fromHash();
+if ((st.t >= 0 && !inMod(D[st.t])) || (st.v === 'disciplina' && st.mod === 'sub')) { st.mod = 'all'; $('mod').value = 'all'; }
 render();
 }
 </script>
